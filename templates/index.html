@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Prediksi Harga Mobil</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+
+    <header class="hero">
+
+        <h1>Prediksi Harga <span>Mobil Bekas</span></h1>
+        <p>Masukkan spesifikasi mobil dan dapatkan estimasi harga nya</p>
+    </header>
+
+    <main>
+        <div class="card">
+            <h2>Spesifikasi Mobil</h2>
+            <p class="sub">Isi data utama di bawah, opsi lanjutan boleh dibiarkan.</p>
+
+            <div class="grid">
+                <div><label>Merek</label><select id="manufacturer"></select></div>
+                <div><label>Model</label><select id="model"></select></div>
+                <div><label>Tipe Bodi</label><select id="category"></select></div>
+                <div><label>Tahun Produksi</label><input id="year" type="number" value="2015" min="1939" max="2020">
+                </div>
+                <div><label>Jarak Tempuh (km)</label><input id="mileage" type="number" value="100000" min="0"></div>
+                <div><label>Kapasitas Mesin (L)</label><input id="engine" type="number" step="0.1" value="2.0"
+                        min="0.5"></div>
+                <div><label>Bahan Bakar</label><select id="fuel"></select></div>
+                <div><label>Transmisi</label><select id="gearbox"></select></div>
+            </div>
+
+            <details>
+                <summary>Opsi lanjutan</summary>
+                <div class="grid">
+                    <div><label>Turbo</label><select id="turbo">
+                            <option value="No">Tidak</option>
+                            <option value="Yes">Ya</option>
+                        </select></div>
+                    <div><label>Jumlah Silinder</label><input id="cylinders" type="number" value="4" min="1" max="16">
+                    </div>
+                    <div><label>Penggerak Roda</label><select id="drive"></select></div>
+                    <div><label>Posisi Setir</label><select id="wheel"></select></div>
+                    <div><label>Jumlah Pintu</label>
+                        <select id="doors">
+                            <option value="4">4</option>
+                            <option value="2">2</option>
+                            <option value="5">Lebih dari 5</option>
+                        </select>
+                    </div>
+                    <div><label>Jumlah Airbag</label><input id="airbags" type="number" value="4" min="0" max="16"></div>
+                    <div><label>Jok Kulit</label><select id="leather">
+                            <option value="Yes">Ya</option>
+                            <option value="No">Tidak</option>
+                        </select></div>
+                    <div><label>Warna</label><select id="color"></select></div>
+                    <div><label>Pajak / Levy (opsional)</label><input id="levy" type="number"
+                            placeholder="kosongkan = otomatis"></div>
+                </div>
+            </details>
+
+            <button onclick="prediksi()">Estimasi Harga</button>
+            <div id="err"></div>
+        </div>
+
+        <div class="card" id="hasil">
+            <div class="label">Estimasi harga</div>
+            <div id="usd"></div>
+            <div id="idr"></div>
+            <div class="kurs">Kurs: 1 USD = Rp
+                <input id="kurs" type="number" value="16000" oninput="tampil()">
+            </div>
+        </div>
+
+        <!-- <div class="card">
+            <h2>Performa Model</h2>
+            <p class="sub">Dievaluasi pada data test (20% dari dataset).</p>
+            <div class="metrics">
+                <div><b id="m-r2">-</b>R²</div>
+                <div><b id="m-mae">-</b>MAE (USD)</div>
+                <div><b id="m-rmse">-</b>RMSE (USD)</div>
+            </div>
+            <p class="note">Data dibersihkan dengan filter IQR, sehingga model paling akurat untuk harga sekitar
+                500 – 47.500 USD. Di luar rentang itu, hasilnya kurang bisa diandalkan.</p>
+        </div> -->
+        <!-- <p class="note">Data dibersihkan dengan filter IQR, sehingga model paling akurat untuk harga sekitar
+            500 – 47.500 USD. Di luar rentang itu, hasilnya kurang bisa diandalkan.</p>
+        </div> -->
+    </main>
+
+    <footer>Dibuat dengan Flask &amp; scikit-learn</footer>
+
+    <script>
+        let meta = null, lastPrice = null;
+        const $ = id => document.getElementById(id);
+
+        const TERJEMAH = {
+            category: {
+                "Sedan": "Sedan", "Jeep": "SUV / Jeep", "Hatchback": "Hatchback", "Minivan": "Minivan / MPV",
+                "Coupe": "Coupe", "Universal": "Wagon", "Microbus": "Microbus", "Goods wagon": "Mobil barang",
+                "Pickup": "Pickup", "Cabriolet": "Cabriolet (atap terbuka)", "Limousine": "Limousine"
+            },
+            fuel: {
+                "Petrol": "Bensin", "Diesel": "Diesel", "Hybrid": "Hybrid", "Plug-in Hybrid": "Plug-in Hybrid",
+                "CNG": "CNG (gas)", "LPG": "LPG (gas)", "Hydrogen": "Hidrogen"
+            },
+            gearbox: { "Automatic": "Otomatis", "Manual": "Manual", "Tiptronic": "Tiptronic", "Variator": "CVT (Variator)" },
+            drive: { "Front": "Depan (FWD)", "Rear": "Belakang (RWD)", "4x4": "4x4 (semua roda)" },
+            wheel: { "Left wheel": "Setir kiri", "Right-hand drive": "Setir kanan" },
+            color: {
+                "Black": "Hitam", "White": "Putih", "Silver": "Silver", "Grey": "Abu-abu", "Blue": "Biru",
+                "Red": "Merah", "Green": "Hijau", "Brown": "Coklat", "Beige": "Krem", "Golden": "Emas",
+                "Orange": "Oranye", "Yellow": "Kuning", "Carnelian red": "Merah marun", "Pink": "Pink",
+                "Purple": "Ungu", "Sky blue": "Biru langit"
+            }
+        };
+
+        function isiSelect(id, arr, tr) {
+            $(id).innerHTML = arr.map(v => {
+                const teks = (tr && tr[v]) ? tr[v] : v;
+                return `<option value="${v}">${teks}</option>`;
+            }).join("");
+        }
+
+        function pilih(id, nilai) {
+            const el = $(id);
+            if ([...el.options].some(o => o.value === nilai)) el.value = nilai;
+        }
+
+        async function init() {
+            meta = await (await fetch("/api/meta")).json();
+            const o = meta.options;
+            isiSelect("manufacturer", Object.keys(meta.models_by_manufacturer));
+            isiSelect("category", o["Category"], TERJEMAH.category);
+            isiSelect("fuel", o["Fuel type"], TERJEMAH.fuel);
+            isiSelect("gearbox", o["Gear box type"], TERJEMAH.gearbox);
+            isiSelect("drive", o["Drive wheels"], TERJEMAH.drive);
+            isiSelect("wheel", o["Wheel"], TERJEMAH.wheel);
+            isiSelect("color", o["Color"], TERJEMAH.color);
+            $("manufacturer").onchange = isiModel;
+
+            pilih("manufacturer", "TOYOTA");
+            isiModel();
+            pilih("model", "Camry");
+            pilih("category", "Sedan");
+            pilih("fuel", "Petrol");
+            pilih("gearbox", "Automatic");
+            pilih("drive", "Front");
+            pilih("wheel", "Left wheel");
+            pilih("color", "Black");
+
+            // $("m-r2").textContent = meta.metrics.r2.toFixed(3);
+            // $("m-mae").textContent = Math.round(meta.metrics.mae).toLocaleString("en-US");
+            // $("m-rmse").textContent = Math.round(meta.metrics.rmse).toLocaleString("en-US");
+        }
+
+        function isiModel() {
+            isiSelect("model", meta.models_by_manufacturer[$("manufacturer").value]);
+        }
+
+        async function prediksi() {
+            $("err").textContent = "";
+            const body = {
+                manufacturer: $("manufacturer").value, model: $("model").value,
+                category: $("category").value, year: $("year").value,
+                mileage: $("mileage").value, engine: $("engine").value,
+                turbo: $("turbo").value, cylinders: $("cylinders").value,
+                fuel: $("fuel").value, gearbox: $("gearbox").value,
+                drive: $("drive").value, wheel: $("wheel").value,
+                doors: $("doors").value, airbags: $("airbags").value,
+                leather: $("leather").value, color: $("color").value, levy: $("levy").value
+            };
+            const res = await fetch("/api/predict", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body)
+            });
+            const data = await res.json();
+            if (!res.ok) { $("err").textContent = data.error; return; }
+            lastPrice = data.price;
+            $("hasil").style.display = "block";
+            tampil();
+            $("hasil").scrollIntoView({ behavior: "smooth" });
+        }
+
+        function tampil() {
+            if (lastPrice === null) return;
+            const kurs = Number($("kurs").value || 0);
+            $("usd").textContent = "Rp " + Math.round(lastPrice * kurs).toLocaleString("id-ID");
+            $("idr").textContent = "≈ $ " + Math.round(lastPrice).toLocaleString("en-US");
+        }
+
+        init();
+    </script>
+</body>
+
+</html>
